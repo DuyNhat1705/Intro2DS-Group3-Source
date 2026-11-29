@@ -34,44 +34,6 @@ arxiv_id,citation_key,title,authors,doi,url,groundtruth_arxiv_id,label_status
 2609.27835,amini2023,R. Juanes. Inverse modeling of nonisothermal multiphase poromechanics using physics-informed neural networks,"[""D. Amini"", ""E. Haghighat""]",,,2209.03276,matched
 2609.27835,zhou2026,P. K. Yang. Leveraging SDE-PINNs with sinusoidal activations to address both forward and inverse problems of the coupled Ablowitz–Ladik equations,"[""J. C. Zhou"", ""X. Y. Wen""]",,,,no_match
 2609.27835,kemeng2026,,[],,https://github.com/kemeng-ing/IPgMSNN.,,no_match
-2609.27836,Buchholz1994,Exact and ordinary lumpability in finite Markov chains,"[""P. Buchholz""]",10.2307/3215235,https://doi.org/10.2307/3215235,,no_match
-2609.27836,DiaconisSaloffCoste1993,Comparison theorems for reversible Markov chains,"[""P. Diaconis"", ""L. Saloff-Coste""]",10.1214/aoap/1177005359,https://doi.org/10.1214/aoap/1177005359,,no_match
-2609.27836,DekkingKong2011,Multimodality of the Markov binomial distribution,"[""M. Dekking"", ""D. Kong""]",10.1239/jap/1324046011,https://doi.org/10.1239/jap/1324046011,,no_match
-2609.27836,DonskerVaradhan1975,Asymptotic evaluation of certain Markov process expectations for large time. I,"[""M. D. Donsker"", ""S. R. S. Varadhan""]",10.1002/cpa.3160280102,https://doi.org/10.1002/cpa.3160280102,,no_match
-2609.27836,EfronStein1981,The jackknife estimate of variance,"[""B. Efron"", ""C. Stein""]",10.1214/aos/1176345462,https://doi.org/10.1214/aos/1176345462,,no_match
-2609.27836,Ellis1988,Large deviations for the empirical measure of a Markov chain with an application to the multivariate empirical measure,"[""R. S. Ellis""]",10.1214/aop/1176991580,https://doi.org/10.1214/aop/1176991580,,no_match
-2609.27836,KemenySnell,Finite Markov Chains,"[""J. G. Kemeny"", ""J. L. Snell""]",,,,no_match
-2609.27836,LPW,Markov Chains and Mixing Times,"[""D. A. Levin"", ""Y. Peres"", ""E. L. Wilmer""]",10.1090/mbk/107,https://doi.org/10.1090/mbk/107,,no_match
-2609.27836,LuYau1993,Spectral gap and logarithmic Sobolev inequality for Kawasaki and Glauber dynamics,"[""S. L. Lu"", ""H.-T. Yau""]",10.1007/bf02098489,https://doi.org/10.1007/BF02098489,,no_match
-2609.27836,Miclo1999,An example of application of discrete Hardy's inequalities,"[""L. Miclo""]",,,,no_match
-2609.27836,Paulin2015,Concentration inequalities for Markov chains by Marton couplings and spectral methods,"[""D. Paulin""]",10.1214/ejp.v20-4039,https://doi.org/10.1214/EJP.v20-4039,,no_match
-2609.27836,XiangXinZhang2026,Conditionally resampled sliding-window count kernels: spectral-gap bounds and Poincaré inequalities,"[""Y. Xiang"", ""Y. Xin"", ""Z. Zhang""]",,https://arxiv.org/abs/2608.08678,,no_match
-2609.27836,AnariLiuOveisGharan2024,Spectral independence in high-dimensional expanders and applications to the hardcore model,"[""N. Anari"", ""K. Liu"", ""S. Oveis Gharan""]",10.1137/20m1367696,https://doi.org/10.1137/20M1367696,,no_match
-2609.27836,BakryEmery1985,Diffusions hypercontractives,"[""D. Bakry"", ""M. Émery""]",10.1007/bfb0075847,https://doi.org/10.1007/BFb0075847,,no_match
-2609.27836,BakryGentilLedoux2014,Analysis and Geometry of Markov Diffusion Operators,"[""D. Bakry"", ""I. Gentil"", ""M. Ledoux""]",10.1007/978-3-319-00227-9,https://doi.org/10.1007/978-3-319-00227-9,,no_match
-2609.27836,Bizeul2026,On the log-Sobolev constant of log-concave vectors,"[""P. Bizeul""]",10.1016/j.jfa.2026.111368,https://doi.org/10.1016/j.jfa.2026.111368,,no_match
-2609.27836,Bobkov1999,Isoperimetric and analytic inequalities for log-concave probability measures,"[""S. G. Bobkov""]",10.1214/aop/1022874820,https://doi.org/10.1214/aop/1022874820,,no_match
-2609.27836,BobkovGotze1999,Exponential integrability and transportation cost related to logarithmic Sobolev inequalities,"[""S. G. Bobkov"", ""F. Götze""]",10.1006/jfan.1998.3326,https://doi.org/10.1006/jfan.1998.3326,,no_match
-2609.27836,BobkovLedoux2000,From Brunn–Minkowski to Brascamp–Lieb and to logarithmic Sobolev inequalities,"[""S. G. Bobkov"", ""M. Ledoux""]",10.1007/pl00001645,https://doi.org/10.1007/PL00001645,,no_match
-2609.27836,BrascampLieb1976,"On extensions of the Brunn–Minkowski and Prékopa–Leindler theorems, including inequalities for log concave functions, and with an application to the diffusion equation","[""H. J. Brascamp"", ""E. H. Lieb""]",10.1016/0022-1236(76)90004-5,https://doi.org/10.1016/0022-1236(76)90004-5,,no_match
-2609.27836,Chen2021,An almost constant lower bound of the isoperimetric coefficient in the KLS conjecture,"[""Y. Chen""]",10.1007/s00039-021-00558-4,https://doi.org/10.1007/s00039-021-00558-4,,no_match
-2609.27836,CryanGuoMousa2021,Modified log-Sobolev inequalities for strongly log-concave distributions,"[""M. Cryan"", ""H. Guo"", ""G. Mousa""]",10.1214/20-aop1453,https://doi.org/10.1214/20-AOP1453,,no_match
-2609.27836,DiaconisSaloffCoste1996,Logarithmic Sobolev inequalities for finite Markov chains,"[""P. Diaconis"", ""L. Saloff-Coste""]",10.1214/aoap/1034968224,https://doi.org/10.1214/aoap/1034968224,,no_match
-2609.27836,DiaconisStroock1991,Geometric bounds for eigenvalues of Markov chains,"[""P. Diaconis"", ""D. Stroock""]",10.1214/aoap/1177005980,https://doi.org/10.1214/aoap/1177005980,,no_match
-2609.27836,Eldan2013,Thin shell implies spectral gap up to polylog via a stochastic localization scheme,"[""R. Eldan""]",10.1007/s00039-013-0214-y,https://doi.org/10.1007/s00039-013-0214-y,,no_match
-2609.27836,Gross1975,Logarithmic Sobolev inequalities,"[""L. Gross""]",10.2307/2373688,https://doi.org/10.2307/2373688,,no_match
-2609.27836,HermonSalez2023,Modified log-Sobolev inequalities for strong-Rayleigh measures,"[""J. Hermon"", ""J. Salez""]",10.1214/22-aap1847,https://doi.org/10.1214/22-AAP1847,,no_match
-2609.27836,JerrumSonTetaliVigoda2004,Elementary bounds on Poincaré and log-Sobolev constants for decomposable Markov chains,"[""M. Jerrum"", ""J.-B. Son"", ""P. Tetali"", ""E. Vigoda""]",10.1214/105051604000000639,https://doi.org/10.1214/105051604000000639,,no_match
-2609.27836,KLS1995,Isoperimetric problems for convex bodies and a localization lemma,"[""R. Kannan"", ""L. Lovász"", ""M. Simonovits""]",10.1007/bf02574061,https://doi.org/10.1007/BF02574061,,no_match
-2609.27836,Klartag2023,Logarithmic bounds for isoperimetry and slices of convex sets,"[""B. Klartag""]",10.15781/jsjy-0b06,https://doi.org/10.15781/jsjy-0b06,,no_match
-2609.27836,KlartagLehec2022,Bourgain's slicing problem and KLS isoperimetry up to polylog,"[""B. Klartag"", ""J. Lehec""]",10.1007/s00039-022-00612-9,https://doi.org/10.1007/s00039-022-00612-9,,no_match
-2609.27836,KlartagLehec2025Survey,Isoperimetric inequalities in high-dimensional convex sets,"[""B. Klartag"", ""J. Lehec""]",10.1090/bull/1869,https://doi.org/10.1090/bull/1869,,no_match
-2609.27836,LawlerSokal1988,Bounds on the $L^2$ spectrum for Markov chains and Markov processes: a generalization of Cheeger's inequality,"[""G. F. Lawler"", ""A. D. Sokal""]",10.1090/s0002-9947-1988-0930082-9,https://doi.org/10.1090/S0002-9947-1988-0930082-9,,no_match
-2609.27836,Ledoux2001,The Concentration of Measure Phenomenon,"[""M. Ledoux""]",10.1090/surv/089,https://doi.org/10.1090/surv/089,,no_match
-2609.27836,LeeVempala2024,"Eldan's stochastic localization and the KLS conjecture: Isoperimetry, concentration and mixing","[""Y. T. Lee"", ""S. S. Vempala""]",10.4007/annals.2024.199.3.2,https://doi.org/10.4007/annals.2024.199.3.2,,no_match
-2609.27836,Milman2009,"On the role of convexity in isoperimetry, spectral gap and concentration","[""E. Milman""]",10.1007/s00222-009-0175-9,https://doi.org/10.1007/s00222-009-0175-9,,no_match
-2609.27836,Salez2021,A sharp log-Sobolev inequality for the multislice,"[""J. Salez""]",10.5802/ahl.99,https://doi.org/10.5802/ahl.99,,no_match
-2609.27836,Wu2006,Poincaré and transportation inequalities for Gibbs measures under the Dobrushin uniqueness condition,"[""L. Wu""]",10.1214/009117906000000368,https://doi.org/10.1214/009117906000000368,,no_match
 2609.27838,vallado2001fundamentals,Fundamentals of astrodynamics and applications,"[""David A Vallado""]",,,,no_match
 2609.27838,alfriend2009spacecraft,"Spacecraft formation flying: Dynamics, control and navigation","[""Kyle T Alfriend"", ""Srinivas R Vadali"", ""Pini Gurfil"", ""Jonathan P How"", ""Louis Breger""]",,,,no_match
 2609.27838,DAmico2005,Relative Orbital Elements as Integration Constants of Hill's Equations,"[""Simone D'Amico""]",,,,no_match
@@ -154,6 +116,32 @@ arxiv_id,citation_key,title,authors,doi,url,groundtruth_arxiv_id,label_status
 2609.27851,Schwartzman,Asymptotic cycles,"[""S. Schwartzman""]",,,,no_match
 2609.27851,Spitzer,Some theorems concerning two-dimensional Brownian motion,"[""F. Spitzer""]",,,,no_match
 2609.27851,Watanabe,Asymptotic windings of Brownian motion paths on Riemann surfaces,"[""S. Watanabe""]",,,,no_match
+2609.31005,hughes2022hydra,Hydra: A Real-time Spatial Perception System for 3D Scene Graph Construction and Optimization,"[""N. Hughes"", ""Y. Chang""]",,,2201.13360,matched
+2609.31005,Kirillov2023SAM,Segment Anything,"[""Alexander Kirillov"", ""Eric Mintun""]",,,2304.02643,matched
+2609.31005,Radford2021CLIP,Learning Transferable Visual Models from Natural Language Supervision,"[""Alec Radford"", ""Jong Wook Kim""]",,,2103.00020,matched
+2609.31005,kassab2024barenecessities,"The Bare Necessities: Designing Simple, Effective Open-Vocabulary Scene Graphs","[""Christina Kassab"", ""Matías Mattamala""]",,,2412.01539,matched
+2609.31005,kassab2025openlex3d,OpenLex3D: A Tiered Benchmark for Open-Vocabulary 3D Scene Representations,"[""Christina Kassab"", ""Sacha Morin""]",,,,no_match
+2609.31005,Peng2023OpenScene,OpenScene: 3D Scene Understanding with Open Vocabularies,"[""Songyou Peng"", ""Kyle Genova""]",,,2211.15654,matched
+2609.31005,Gu2024conceptgraphs,ConceptGraphs: Open-Vocabulary 3D Scene Graphs for Perception and Planning,"[""Qiao Gu"", ""Ali Kuwajerwala""]",,,2309.16650,matched
+2609.31005,werby2023hovsg,Hierarchical Open-Vocabulary 3D Scene Graphs for Language-Grounded Robot Navigation,"[""Abdelrhman Werby"", ""Chenguang Huang""]",,,2403.17846,matched
+2609.31005,Jatavallabhula2023conceptfusion,ConceptFusion: Open-set Multimodal 3D Mapping,"[""Krishna Murthy Jatavallabhula"", ""Alihusein Kuwajerwala""]",,,2302.07241,matched
+2609.31005,martins2024ovoslam,Open-Vocabulary Online Semantic Mapping for SLAM,"[""Tomas Berriel Martins"", ""Martin R. Oswald""]",,,2411.15043,matched
+2609.31005,replica19arxiv,The Replica Dataset: A Digital Replica of Indoor Spaces,"[""Julian Straub"", ""Thomas Whelan""]",,,1906.05797,matched
+2609.31005,Yadav2023HM3DSem,Habitat-Matterport 3D Semantics Dataset,"[""Karmesh Yadav"", ""Ram Ramrakhya""]",,,2210.05633,matched
+2609.31005,zacharia2026omniplanner,OmniPlanner: Universal Exploration and Inspection Path Planning across Robot Morphologies,"[""Angelos Zacharia"", ""Mihir Dharmadhikari""]",,,2603.04284,matched
+2609.31005,simeoni_dinov3_2025,DINOv3,"[""Oriane Siméoni"", ""Huy V. Vo""]",,,2508.10104,matched
+2609.31005,zhao_fast_2023,Fast Segment Anything,"[""Xu Zhao"", ""Wenchao Ding""]",,,2306.12156,matched
+2609.31005,deng_ovi-mapopen-vocabulary_2026,OVI-MAP: Open-Vocabulary Instance-Semantic Mapping,"[""Zilong Deng"", ""Federico Tombari""]",,,2603.26541,matched
+2609.31005,laina_findanything_2026,FindAnything: Open-Vocabulary and Object-Centric Mapping for Robot Exploration in Any Environment,"[""Sebastián Barbas Laina"", ""Simon Boche""]",,,2504.08603,matched
+2609.31005,yamazaki_open-fusion_2023,Open-Fusion: Real-time Open-Vocabulary 3D Mapping and Queryable Scene Representation,"[""Kashu Yamazaki"", ""Taisei Hanyu""]",,,2310.03923,matched
+2609.31005,yeshwanth2023scannet++,ScanNet++: A high-fidelity dataset of 3d indoor scenes,"[""Chandan Yeshwanth"", ""Yueh-Cheng Liu""]",,,2308.11417,matched
+2609.31005,schuhmann_laion-400m_2021,LAION-400M: Open Dataset of CLIP-Filtered 400 Million Image-Text Pairs,"[""Christoph Schuhmann"", ""Richard Vencu""]",,,2111.02114,matched
+2609.31005,Aharon2022BoTSORTRA,BoT-SORT: Robust Associations Multi-Pedestrian Tracking,"[""Nir Aharon"", ""Roy Orfaig""]",,,2206.14651,matched
+2609.31005,Dharmadhikari2026uas,The Unified Autonomy Stack: Toward a Blueprint for Generalizable Robot Autonomy,"[""Mihir Dharmadhikari"", ""Nikhil Khedekar""]",,,2605.12735,matched
+2609.31005,deng_openvox_2025,OpenVox: Real-time Instance-level Open-vocabulary Probabilistic Voxel Representation,"[""Yinan Deng"", ""Bicheng Yao""]",,,2502.16528,matched
+2609.31005,zhou_opentrack3d_2025,OpenTrack3D: Towards Accurate and Generalizable Open-Vocabulary 3D Instance Segmentation,"[""Zhishan Zhou"", ""Siyuan Wei""]",,,2512.03532,matched
+2609.31005,bickici2026thinkgraphs,Think While You Map: Asynchronous Vision-Language Agents for Incremental 3D Scene Graphs,"[""Deniz Bickici"", ""Michael Pabst""]",,,2606.31471,matched
+2609.31005,Zhai2023Siglip,Sigmoid Loss for Language Image Pre-Training,"[""Xiaohua Zhai"", ""Basil Mustafa""]",,,2303.15343,matched
 2609.17834,maturana2017semantic,Real-time Semantic Mapping for Autonomous Off-Road Navigation,"[""Daniel Maturana"", ""Po-Wei Chou"", ""Masashi Uenoyama"", ""Sebastian Scherer""]",,https://publications.ri.cmu.edu/real-time-semantic-mapping-autonomous-off-road-navigation-2,,no_match
 2609.17834,fan2021step,STEP: Stochastic Traversability Evaluation and Planning for Risk-Aware Off-road Navigation,"[""David D. Fan"", ""Kyohei Otsu"", ""Yuki Kubo"", ""Anushri Dixit"", ""Joel Burdick"", ""Ali-Akbar Agha-Mohammadi""]",10.15607/rss.2021.xvii.021,,2103.02828,matched
 2609.17834,bekker1969terrain,Introduction to Terrain-Vehicle Systems,"[""M. G. Bekker""]",,,,no_match

@@ -16,6 +16,7 @@ from inputs import (RANGES, csv_rows, paper_ids, range_of, read_bibtex,
 from matching import DEFAULT_TITLE_SCORER, TITLE_SCORERS, arxiv_id, get_title_similarity, match
 
 STATUSES = ("matched", "no_match", "needs_review")  # Keep the zero-count review field in legacy reports.
+MIN_BIBTEX_ENTRIES = 10
 LABEL_FIELDS = {
     "arxiv_id": "string",
     "citation_key": "string",
@@ -26,7 +27,10 @@ LABEL_FIELDS = {
 
 
 def arguments():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog=f"Each selected paper needs at least {MIN_BIBTEX_ENTRIES} BibTeX entries and one matched entry.",
+    )
     parser.add_argument("--papers", nargs="+", required=True, help="M1 papers Parquet or corpus CSVs")
     parser.add_argument("--references", nargs="+", required=True, help="M1 references Parquet files")
     parser.add_argument("--bibtex", nargs="+", required=True, help="Merged M2 Parquet files or bibtex directories")
@@ -37,9 +41,12 @@ def arguments():
     selection.add_argument("--manual", nargs="+", help="Manual exclusion CSVs with arxiv_id")
     selection.add_argument("--manual-ids", nargs="+", help="Manual publication IDs")
     selection.add_argument("--full-corpus", action="store_true",
-                           help="Label all eligible papers, including papers with manual labels")
+                           help="Check all eligible papers, including manual papers, and keep those with a match")
     parser.add_argument("--ranges", nargs="+", type=int, choices=RANGES, default=list(RANGES))
-    parser.add_argument("--quota", type=int, help="Minimum per range (default: 500); below 500 marks a trial")
+    parser.add_argument("--quota", type=int,
+                        help="Minimum papers with a match per range (default: 500); below 500 marks a trial")
+    parser.add_argument("--previous-labels", type=Path,
+                        help="In sampled mode, prioritize previously matched papers from an auto-label CSV")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--min-score", type=float, default=.85)
     parser.add_argument("--min-margin", type=float, default=.06)
@@ -65,13 +72,23 @@ def arguments():
     return args
 
 
-def select(eligible, external_count, label, args):
+def selection_order(eligible, external_count, label, args, *, preferred):
+    ordered = sorted(eligible)
+    if args.full_corpus:
+        return ordered, None
+
     # Per-range 10% floors also satisfy the pooled 10% requirement.
     target = args.quota
     if args.quota >= 500:
         target = max(target, (external_count + 9) // 10)
     rng = random.Random(f"{args.seed}:{label}")
-    return sorted(rng.sample(sorted(eligible), min(target, len(eligible)))), target
+    initial = rng.sample(ordered, min(target, len(ordered)))
+    sampled = set(initial)
+    remaining = [ident for ident in ordered if ident not in sampled]
+    rng.shuffle(remaining)
+    preferred_ids = eligible & preferred
+    sample_order = [ident for ident in initial + remaining if ident not in preferred_ids]
+    return sorted(preferred_ids) + sample_order, target
 
 
 def evaluate(path, manual, entries, candidates, confirmed, args):
@@ -174,6 +191,27 @@ def label_papers(selected, entries, candidates, args, *, executor=None):
     return labels, papers
 
 
+def label_matching_papers(ordered, target, entries, candidates, args, *, executor):
+    labels, papers = [], []
+    remaining_ids = iter(ordered)
+    attempted = 0
+    while target is None or len(papers) < target:
+        batch_size = 250 if target is None else min(250, target - len(papers))
+        batch = list(islice(remaining_ids, batch_size))
+        if not batch:
+            break
+        batch_labels, batch_papers = label_papers(batch, entries, candidates, args, executor=executor)
+        matched_papers = [paper for paper in batch_papers if paper["matched"] > 0]
+        matched_ids = {paper["arxiv_id"] for paper in matched_papers}
+        papers.extend(matched_papers)
+        labels.extend(row for row in batch_labels if row["arxiv_id"] in matched_ids)
+        attempted += len(batch)
+
+    labels.sort(key=lambda row: (row["arxiv_id"], row["citation_key"]))
+    papers.sort(key=lambda paper: paper["arxiv_id"])
+    return labels, papers, attempted
+
+
 def write_outputs(directory, labels, papers, summary):
     import pyarrow as pa
     import pyarrow.parquet as pq
@@ -206,6 +244,12 @@ def run(args):
     manual = {arxiv_id(value) for value in (args.manual_ids or [])}
     for path in args.manual or []:
         manual.update(arxiv_id(row["arxiv_id"]) for row in csv_rows(path, ("arxiv_id",)))
+    previous_labels = args.previous_labels if not args.full_corpus else None
+    preferred = set()
+    if previous_labels:
+        preferred = {arxiv_id(row["arxiv_id"]) for row in
+                     csv_rows(previous_labels, ("arxiv_id", "label_status"))
+                     if row["label_status"] == "matched"}
     external = corpus - manual
     entries = read_bibtex(args.bibtex, corpus if args.eval_labels else external)
     candidates, coverage = read_references(args.references, entries)
@@ -218,24 +262,27 @@ def run(args):
         mode = "trial" if args.quota < 500 else "official"
     summary = dict(mode=mode,
                    configuration=dict(seed=args.seed, quota=args.quota, min_score=args.min_score,
+                                      min_bibtex_entries=MIN_BIBTEX_ENTRIES,
                                       min_margin=args.min_margin, ranges=ranges, workers=args.workers,
                                       title_scorer=args.title_scorer),
                    inputs={name: getattr(args, name) for name in
                            ("papers", "references", "bibtex", "refs_done", "manual", "manual_ids",
                             "empty_reference_ranges")},
                    ranges={}, corpus_outside_manual=len(external), warnings=[])
+    if previous_labels:
+        summary["inputs"]["previous_labels"] = str(previous_labels)
     all_labels, all_papers = [], []
     with labeling_pool(args.workers) as executor:
         for label in ranges:
             pool = {ident for ident in external if range_of(ident) == label}
-            eligible = pool & entries.keys() & (candidates.keys() | confirmed)
-            if args.full_corpus:
-                selected, target = sorted(eligible), len(eligible)
-            else:
-                selected, target = select(eligible, len(pool), label, args)
-            if manual.intersection(selected):
+            with_bibtex = pool & entries.keys()
+            with_references = with_bibtex & (candidates.keys() | confirmed)
+            eligible = {ident for ident in with_references if len(entries[ident]) >= MIN_BIBTEX_ENTRIES}
+            ordered, target = selection_order(eligible, len(pool), label, args, preferred=preferred)
+            if manual.intersection(ordered):
                 raise RuntimeError("Mẫu tự động trùng ID thủ công")
-            labels, papers = label_papers(selected, entries, candidates, args, executor=executor)
+            labels, papers, attempted = label_matching_papers(
+                ordered, target, entries, candidates, args, executor=executor)
             all_labels.extend(labels)
             all_papers.extend(papers)
             statuses = Counter(row["label_status"] for row in labels)
@@ -245,11 +292,15 @@ def run(args):
                 corpus_outside_manual=len(pool),
                 manual_excluded=sum(range_of(ident) == label for ident in corpus & manual),
                 m1_references_export_observed=label in coverage,
-                without_bibtex=len(pool - entries.keys()),
-                bibtex_without_confirmed_m1=len((pool & entries.keys()) - eligible),
+                without_bibtex=len(pool - with_bibtex),
+                bibtex_without_confirmed_m1=len(with_bibtex - with_references),
+                below_minimum_bibtex=len(with_references - eligible),
                 available=len(eligible), target=target, selected=len(papers),
-                selection_shortfall=target - len(papers), finalized_papers=finalized,
-                finalized_shortfall=target - finalized, bibtex_entries=len(labels),
+                attempted_papers=attempted, rejected_no_match=attempted - len(papers),
+                selection_shortfall=target - len(papers) if target is not None else None,
+                finalized_papers=finalized,
+                finalized_shortfall=target - finalized if target is not None else None,
+                bibtex_entries=len(labels),
                 by_status={state: statuses[state] for state in STATUSES},
                 by_method=dict(Counter(row["match_method"] for row in labels)),
             )
@@ -262,7 +313,8 @@ def run(args):
                 summary["warnings"].append(f"R{label}: mới có {report['manual_excluded']} ID thủ công trong corpus")
             if report["selection_shortfall"]:
                 summary["warnings"].append(
-                    f"R{label}: có {len(eligible)} bài khả dụng, thiếu {report['selection_shortfall']} bài để chọn")
+                    f"R{label}: {len(papers)}/{attempted} bài đã xét có trích dẫn khớp; "
+                    f"thiếu {report['selection_shortfall']} bài để đạt quota")
     finalized = sum(row["needs_review"] == 0 for row in all_papers)
     group_target = None
     if not args.full_corpus and len(ranges) == len(RANGES):
@@ -277,6 +329,8 @@ def run(args):
         )
     summary.update(
         selected_papers=len(all_papers), bibtex_entries=len(all_labels), finalized_papers=finalized,
+        attempted_papers=sum(report["attempted_papers"] for report in summary["ranges"].values()),
+        rejected_no_match=sum(report["rejected_no_match"] for report in summary["ranges"].values()),
         needs_review=sum(row["needs_review"] for row in all_papers),
         group_target=group_target,
         group_finalized_shortfall=max(0, group_target - finalized) if group_target is not None else None,
