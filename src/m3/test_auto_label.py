@@ -1,4 +1,5 @@
 """Local regression checks for matching and the Parquet CLI."""
+from argparse import Namespace
 import csv
 import importlib.util
 import json
@@ -17,7 +18,15 @@ OTHER = "2609.17835"
 EMPTY = "2609.17836"
 MANUAL = "2609.17837"
 MISSING = "2609.17838"
+SHORT = "2609.17839"
 TITLE = "Sparse estimation of high-dimensional random graphs"
+
+
+def bibtex_rows(ident, count=10, *, title=None):
+    return [dict(arxiv_id=ident, citation_key="same", title=title)] + [
+        dict(arxiv_id=ident, citation_key=f"other_{index}", title=None)
+        for index in range(1, count)
+    ]
 
 
 class MatchingTests(unittest.TestCase):
@@ -81,32 +90,58 @@ class PipelineTests(unittest.TestCase):
 
         range_one = "2609.27834"
         batch = lambda rows: [(row, "fixture") for row in rows]
+        ids = (PAPER, EMPTY, MISSING, MANUAL, SHORT, range_one)
         records = {
-            "papers": batch({"arxiv_id": ident} for ident in (PAPER, EMPTY, MISSING, MANUAL, range_one)),
-            "references": batch([dict(arxiv_id=PAPER, ref_arxiv_id="2401.12345", ref_title=TITLE)]),
-            "bibtex": batch(dict(arxiv_id=ident, citation_key="same", title=TITLE,
-                                url="https://arxiv.org/abs/2401.12345v2")
-                            for ident in (PAPER, EMPTY, MISSING, MANUAL, range_one)),
+            "papers": batch({"arxiv_id": ident} for ident in ids),
+            "references": batch(dict(arxiv_id=ident, ref_arxiv_id="2401.12345", ref_title=TITLE)
+                                for ident in (PAPER, SHORT)),
+            "bibtex": batch(row for ident in ids
+                            for row in bibtex_rows(ident, 9 if ident == SHORT else 10, title=TITLE)),
         }
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             refs_done = root / "refs_done.jsonl"
             refs_done.write_text("".join(
                 json.dumps(dict(id=ident, status="no_refs")) + "\n" for ident in (EMPTY, range_one)))
+            previous = root / "previous.csv"
+            previous.write_text(f"arxiv_id,label_status\n{SHORT},matched\n")
             args = ["auto_label.py", "--papers", "papers.parquet", "--references", "references.parquet",
                     "--bibtex", "bibtex", "--refs-done", str(refs_done), "--manual-ids", MANUAL,
+                    "--previous-labels", str(previous),
                     "--ranges", "1", "2", "--quota", "5", "--title-scorer", "sequence", "--out", str(root / "output")]
             with patch.object(sys, "argv", args), patch("inputs.parquet_rows") as source, \
                     patch("auto_label.write_outputs") as output:
                 source.side_effect = lambda paths, table, *fields: iter(records[table])
                 self.assertEqual(auto_label.main(), 0)
             _, labels, selected, summary = output.call_args.args
-        self.assertEqual([p["arxiv_id"] for p in selected], [PAPER, EMPTY])
-        self.assertEqual([r["label_status"] for r in labels], ["matched", "no_match"])
+        self.assertEqual([p["arxiv_id"] for p in selected], [PAPER])
+        self.assertEqual(selected[0]["bibtex_entries"], 10)
+        self.assertEqual(len(labels), 10)
+        self.assertEqual(sum(row["label_status"] == "matched" for row in labels), 1)
         self.assertFalse(summary["ranges"]["R1"]["m1_references_export_observed"])
         self.assertEqual(summary["ranges"]["R2"]["bibtex_without_confirmed_m1"], 1)
-        self.assertEqual(summary["ranges"]["R2"]["selection_shortfall"], 3)
+        self.assertEqual(summary["ranges"]["R2"]["below_minimum_bibtex"], 1)
+        self.assertEqual(summary["ranges"]["R2"]["attempted_papers"], 2)
+        self.assertEqual(summary["ranges"]["R2"]["rejected_no_match"], 1)
+        self.assertEqual(summary["ranges"]["R2"]["selection_shortfall"], 4)
         self.assertFalse(summary["quota_met"])
+
+    def test_backfills_quota_after_an_unmatched_paper(self):
+        import auto_label
+
+        entries = {
+            EMPTY: {"empty": {"title": TITLE}},
+            PAPER: {"match": {"title": TITLE}, "unmatched": {"title": "Unrelated"}},
+            OTHER: {"match": {"title": TITLE}},
+        }
+        candidates = {ident: {"2401.12345": [normalize(TITLE)]} for ident in (PAPER, OTHER)}
+        args = Namespace(title_scorer="sequence", min_score=.85, min_margin=.06)
+        labels, papers, attempted = auto_label.label_matching_papers(
+            [EMPTY, PAPER, OTHER], 1, entries, candidates, args, executor=None)
+        self.assertEqual(attempted, 2)
+        self.assertEqual([p["arxiv_id"] for p in papers], [PAPER])
+        self.assertEqual([(row["arxiv_id"], row["label_status"]) for row in labels],
+                         [(PAPER, "matched"), (PAPER, "no_match")])
 
 
 @unittest.skipUnless(importlib.util.find_spec("pyarrow") and importlib.util.find_spec("rapidfuzz"),
@@ -128,11 +163,8 @@ class CliTests(unittest.TestCase):
                 dict(arxiv_id=MANUAL, ref_arxiv_id="2401.12345", ref_title=TITLE),
             ]
             pq.write_table(pa.Table.from_pylist(refs), root / "references.parquet")
-            bib = [
-                dict(arxiv_id=ident, citation_key="same", title=TITLE if ident in (PAPER, MANUAL) else None,
-                     url="https://arxiv.org/abs/2401.12345v5" if ident == PAPER else None)
-                for ident in ids
-            ]
+            bib = [row for ident in ids
+                   for row in bibtex_rows(ident, title=TITLE if ident in (PAPER, MANUAL) else None)]
             bib.append(dict(bib[0], citation_key="explicit_elsewhere", title="Another paper",
                             url="https://arxiv.org/abs/2401.23456"))
             pq.write_table(pa.Table.from_pylist(bib), root / "part-c00000.parquet")
@@ -162,17 +194,18 @@ class CliTests(unittest.TestCase):
             ])
             self.assertEqual(table, pq.read_table(second / "auto_labels.parquet"))
             rows = table.to_pylist()
-            self.assertEqual(len(rows), 4)
+            self.assertEqual(len(rows), 11)
             self.assertTrue(all(row["label_source"] == "automatic" for row in rows))
-            states = {(r["arxiv_id"], r["citation_key"]): r["label_status"] for r in rows}
-            self.assertEqual(states, {(PAPER, "same"): "matched", (OTHER, "same"): "no_match",
-                                      (EMPTY, "same"): "no_match", (PAPER, "explicit_elsewhere"): "no_match"})
+            self.assertEqual({row["arxiv_id"] for row in rows}, {PAPER})
+            self.assertEqual([row["citation_key"] for row in rows if row["label_status"] == "matched"], ["same"])
+            self.assertEqual(next(row["label_status"] for row in rows
+                                  if row["citation_key"] == "explicit_elsewhere"), "no_match")
             with (first / "selected_papers.csv").open(newline="") as stream:
-                self.assertEqual([r["arxiv_id"] for r in csv.DictReader(stream)], [PAPER, OTHER, EMPTY])
+                self.assertEqual([r["arxiv_id"] for r in csv.DictReader(stream)], [PAPER])
             summary = json.loads((first / "summary.json").read_text())
             self.assertFalse(summary["ranges"]["R1"]["m1_references_export_observed"])
             self.assertEqual(summary["ranges"]["R2"]["bibtex_without_confirmed_m1"], 1)
-            self.assertEqual(summary["finalized_papers"], 3)
+            self.assertEqual(summary["finalized_papers"], 1)
             self.assertFalse(summary["quota_met"])
 
             full = root / "full"
@@ -181,12 +214,17 @@ class CliTests(unittest.TestCase):
             full_summary = json.loads((full / "summary.json").read_text())
             self.assertEqual(full_summary["mode"], "full_corpus")
             self.assertIsNone(full_summary["quota_met"])
-            self.assertEqual(full_summary["selected_papers"], 4)
+            self.assertEqual(full_summary["selected_papers"], 2)
             self.assertEqual(full_summary["ranges"]["R2"]["available"], 4)
+            self.assertEqual(full_summary["ranges"]["R2"]["attempted_papers"], 4)
+            self.assertEqual(full_summary["ranges"]["R2"]["rejected_no_match"], 2)
+            self.assertIsNone(full_summary["ranges"]["R2"]["selection_shortfall"])
             self.assertEqual(full_summary["ranges"]["R2"]["bibtex_without_confirmed_m1"], 1)
-            full_states = {(row["arxiv_id"], row["citation_key"]): row["label_status"]
-                           for row in pq.read_table(full / "auto_labels.parquet").to_pylist()}
-            self.assertEqual(full_states, {**states, (MANUAL, "same"): "matched"})
+            full_rows = pq.read_table(full / "auto_labels.parquet").to_pylist()
+            self.assertEqual(len(full_rows), 21)
+            self.assertEqual([row for row in full_rows if row["arxiv_id"] == PAPER], rows)
+            self.assertEqual({(row["arxiv_id"], row["citation_key"]) for row in full_rows
+                              if row["label_status"] == "matched"}, {(PAPER, "same"), (MANUAL, "same")})
 
 
 if __name__ == "__main__":
