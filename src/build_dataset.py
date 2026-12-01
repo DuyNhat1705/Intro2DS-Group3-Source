@@ -352,7 +352,7 @@ def main() -> None:
     parser.add_argument("--auto-labels", type=str, default="src/m3/auto_truth.csv", help="Path to auto_truth.csv.")
     parser.add_argument("--labels", type=str, default=None, help="Optional single unified labels file (overrides manual/auto).")
     parser.add_argument("--out", type=str, default="data/matching", help="Output directory (default: data/matching).")
-    parser.add_argument("--k", type=int, default=1, help="Number of manual & auto pubs in valid/test (default: 1).")
+    parser.add_argument("--k", type=int, default=5, help="Number of manual & auto pubs in valid/test (default: 1).")
     parser.add_argument("--seed", type=int, default=42, help="Random seed (default: 42).")
     parser.add_argument("--max-neg-per-query", type=int, default=None, help="Optional negative sampling for train.")
     parser.add_argument("--selftest", action="store_true", help="Run integration selftest and exit.")
