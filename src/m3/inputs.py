@@ -4,7 +4,10 @@ import json
 from collections import defaultdict
 from pathlib import Path
 
-from matching import arxiv_id, normalize
+if __package__:
+    from .matching import arxiv_id, normalize
+else:
+    from matching import arxiv_id, normalize
 
 # Inclusive ranges from scraper.ipynb and parser.ipynb.
 RANGES = {

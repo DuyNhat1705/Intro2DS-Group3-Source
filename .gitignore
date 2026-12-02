@@ -223,5 +223,5 @@ scraper_v2_prep
 *accessKeys*.csv
 .env
 
-M3/
-Predictions/
+/M3/
+/Predictions/
