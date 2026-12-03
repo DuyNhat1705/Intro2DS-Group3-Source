@@ -14,3 +14,6 @@ plotly==7.1.0
 # Milestone 2 development only (tests and profiling)
 pytest==9.2.0
 pyinstrument==5.1.3
+scikit-learn==1.9.1
+# Jupyter kernel for local notebooks
+ipykernel

@@ -2,12 +2,12 @@
 
 Combines:
 - Labels from Manh Dat (src/m3/manual_truth.csv & src/m3/auto_truth.csv)
-- Text & NLP similarity features (src/features_text.py - Nhu Y)
-- Metadata features, candidate pair matrix & train/valid/test split (src/features_meta.py - Nhu Ngoc)
+- Text & NLP similarity features (src/m3/features_text.py - Nhu Y)
+- Metadata features, candidate pair matrix & train/valid/test split (src/m3/features_meta.py - Nhu Ngoc)
 
 Usage:
-    python src/build_dataset.py --bibtex <path_or_glob> --references <path_or_glob> --out data/matching
-    python src/build_dataset.py --selftest
+    python -m src.m3.build_dataset --bibtex <path> --references <path> --out data/matching
+    python -m src.m3.build_dataset --selftest
 """
 
 from __future__ import annotations
@@ -18,27 +18,22 @@ import time
 
 import pandas as pd
 
-from features_meta import (
-    LABEL_COL_ARXIV_ID,
-    LABEL_COL_CITATION_KEY,
-    LABEL_COL_GROUNDTRUTH,
-    LABEL_COL_SOURCE,
-    build_pair_table,
-    collect_references_from_json,
-    compute_author_features,
-    compute_id_features,
-    compute_year_features,
-    load_table,
-    save_pair_table,
-    split_publications,
-)
-from features_text import compute_text_features
+if __package__:
+    from . import features_meta, features_text
+else:
+    import features_meta
+    import features_text
+
+LABEL_COL_ARXIV_ID = features_meta.LABEL_COL_ARXIV_ID
+LABEL_COL_CITATION_KEY = features_meta.LABEL_COL_CITATION_KEY
+LABEL_COL_GROUNDTRUTH = features_meta.LABEL_COL_GROUNDTRUTH
+LABEL_COL_SOURCE = features_meta.LABEL_COL_SOURCE
 
 ALL_FEATURE_FNS = (
-    compute_text_features,
-    compute_author_features,
-    compute_year_features,
-    compute_id_features,
+    features_text.compute_text_features,
+    features_meta.compute_author_features,
+    features_meta.compute_year_features,
+    features_meta.compute_id_features,
 )
 
 
@@ -100,9 +95,9 @@ def load_many_tables(paths: list[str], table_subdir: str | None = None) -> pd.Da
     for p_str in paths:
         p = Path(p_str)
         if p.is_dir() and table_subdir and (p / table_subdir).exists():
-            dfs.append(load_table(p / table_subdir))
+            dfs.append(features_meta.load_table(p / table_subdir))
         else:
-            dfs.append(load_table(p))
+            dfs.append(features_meta.load_table(p))
     return pd.concat(dfs, ignore_index=True) if len(dfs) > 1 else dfs[0]
 
 
@@ -137,7 +132,7 @@ def build_and_save_dataset(
     labeled_pubs_df["n_entries"] = labeled_pubs_df[LABEL_COL_ARXIV_ID].map(counts)
 
     # 2. Split publications into train / valid / test (k manual + k auto in valid & test)
-    split_map = split_publications(labeled_pubs_df, k=k, seed=seed)
+    split_map = features_meta.split_publications(labeled_pubs_df, k=k, seed=seed)
 
     # 3. Build candidate pair matrix & compute all text + meta features in batches for live progress
     all_pub_ids = sorted(labeled_ids)
@@ -168,7 +163,7 @@ def build_and_save_dataset(
         b_ref = pd.concat([ref_groups_df[i] for i in batch_ids if i in ref_groups_df], ignore_index=True) if any(i in ref_groups_df for i in batch_ids) else references_df.iloc[0:0]
         b_lbl = pd.concat([lbl_groups[i] for i in batch_ids if i in lbl_groups], ignore_index=True)
 
-        c_df, c_stats = build_pair_table(
+        c_df, c_stats = features_meta.build_pair_table(
             bibtex_df=b_bib,
             references_df=b_ref,
             labels_df=b_lbl,
@@ -214,7 +209,7 @@ def build_and_save_dataset(
     # 4. Save unified pairs.parquet + split.json + individual partition parquet files
     print("Saving parquet files...", flush=True)
     out_path = Path(out_dir)
-    pq_path, split_path = save_pair_table(pairs_df, split_map, out_dir=out_path)
+    pq_path, split_path = features_meta.save_pair_table(pairs_df, split_map, out_dir=out_path)
 
     for part in ("train", "valid", "test"):
         part_df = pairs_df[pairs_df["partition"] == part].reset_index(drop=True)
@@ -315,9 +310,9 @@ def _run_integration_selftest() -> None:
 
     labeled_pubs = labels_df[["arxiv_id", "label_source"]].drop_duplicates().copy()
     labeled_pubs["n_entries"] = 1
-    split_map = split_publications(labeled_pubs, k=1, seed=42)
+    split_map = features_meta.split_publications(labeled_pubs, k=1, seed=42)
 
-    pairs_df, stats = build_pair_table(
+    pairs_df, stats = features_meta.build_pair_table(
         bibtex_df=bibtex_df,
         references_df=references_df,
         labels_df=labels_df,
@@ -352,7 +347,7 @@ def main() -> None:
     parser.add_argument("--auto-labels", type=str, default="src/m3/auto_truth.csv", help="Path to auto_truth.csv.")
     parser.add_argument("--labels", type=str, default=None, help="Optional single unified labels file (overrides manual/auto).")
     parser.add_argument("--out", type=str, default="data/matching", help="Output directory (default: data/matching).")
-    parser.add_argument("--k", type=int, default=5, help="Number of manual & auto pubs in valid/test (default: 1).")
+    parser.add_argument("--k", type=int, default=5, help="Papers per label source in each of valid/test (default: 5).")
     parser.add_argument("--seed", type=int, default=42, help="Random seed (default: 42).")
     parser.add_argument("--max-neg-per-query", type=int, default=None, help="Optional negative sampling for train.")
     parser.add_argument("--selftest", action="store_true", help="Run integration selftest and exit.")
@@ -372,7 +367,7 @@ def main() -> None:
     bib_df = load_many_tables(args.bibtex)
 
     if args.labels:
-        labels_df = load_table(args.labels)
+        labels_df = features_meta.load_table(args.labels)
     else:
         labels_df = load_and_merge_labels(args.manual_labels, args.auto_labels)
     print(f"Loaded {len(labels_df):,} valid matched label entries.")
@@ -381,7 +376,7 @@ def main() -> None:
         ref_df = load_many_tables(args.references)
     else:
         print("No --references specified, gathering from data/*/references.json...")
-        ref_df = collect_references_from_json("data")
+        ref_df = features_meta.collect_references_from_json("data")
 
     pairs_df, stats = build_and_save_dataset(
         bibtex_df=bib_df,

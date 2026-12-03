@@ -2,7 +2,7 @@
 
 Typical usage from a notebook or another script::
 
-    from src.get_extracting_reference import (
+    from src.m1.get_extracting_reference import (
         get_extracting_references,
         save_extracting_references,
         load_done,
@@ -20,18 +20,12 @@ Typical usage from a notebook or another script::
             save_extracting_references(arxiv_id, refs)
             mark_done(arxiv_id, "ok", len(refs))
 
-The module provides a small CLI (``python -m src.get_extracting_reference``)
+The module provides a small CLI (``python -m src.m1.get_extracting_reference``)
 to process many IDs in batch mode.  No network activity happens at import
 time.
 """
 
 from __future__ import annotations
-
-# utils import – works both as a package import and as a script import.
-try:
-    from .utils import DATA_DIR, get_paper_dir
-except ImportError:  # pragma: no cover
-    from utils import DATA_DIR, get_paper_dir
 
 import argparse
 import json
@@ -44,6 +38,11 @@ from pathlib import Path
 from typing import Any, List, Mapping, Optional, Tuple
 
 import requests
+
+if __package__:
+    from .utils import DATA_DIR, get_paper_dir
+else:
+    from utils import DATA_DIR, get_paper_dir
 
 # --------------------------------------------------------------------------- #
 # Public exception

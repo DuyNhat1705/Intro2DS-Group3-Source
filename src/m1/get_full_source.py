@@ -36,7 +36,10 @@ from typing import Callable, Dict, Iterable, List, Optional, Union
 import arxiv
 import requests
 
-from utils import DATA_DIR, get_paper_dir
+if __package__:
+    from .utils import DATA_DIR, get_paper_dir
+else:
+    from utils import DATA_DIR, get_paper_dir
 
 # ====== EDIT HERE: papers to scrape when running this file directly ======
 # {arxiv_id: num_versions}; None = read num_versions from data/<id>/metadata.json (get_metadata.py),

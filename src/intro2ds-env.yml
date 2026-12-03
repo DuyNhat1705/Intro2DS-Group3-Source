@@ -4,10 +4,9 @@ channels:
 dependencies:
   - python=3.12        
   - pip
-  - ipykernel          # để VS Code / Jupyter chọn được kernel
-  - notebook           # để chạy được lệnh `jupyter notebook`
+  - ipykernel          
+  - notebook           
   - pip:
-      # Giữ đúng phiên bản trong src/requirements.txt (ô kiểm tra ở §1 so sánh đúng từng phiên bản)
       - arxiv==4.0.1
       - bibtexparser==1.4.3
       - requests==2.34.0
@@ -24,3 +23,5 @@ dependencies:
       # Milestone 2 development only (tests and profiling)
       - pytest==9.2.0
       - pyinstrument==5.1.3
+      - scikit-learn==1.9.1
+      

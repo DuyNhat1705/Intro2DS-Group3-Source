@@ -28,7 +28,7 @@ def file_inventory(directory):
             for path, info in walk_files(Path(directory).resolve())}
 
 
-DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 
 def get_paper_dir(arxiv_id: str) -> Path:
     return DATA_DIR / arxiv_id.replace(".", "-").replace("/", "-")

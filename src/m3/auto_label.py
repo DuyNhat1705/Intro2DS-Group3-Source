@@ -98,15 +98,15 @@ def evaluate(path, manual, entries, candidates, confirmed, args):
     for row in csv_rows(path, ("arxiv_id", "citation_key", "groundtruth_arxiv_id")):
         ident, key = arxiv_id(row["arxiv_id"]), row["citation_key"]
         if ident not in manual:
-            raise ValueError(f"ID đối chiếu phải thuộc tập thủ công: {ident}")
+            raise ValueError(f"Evaluation paper ID must belong to the manual set: {ident}")
         if (ident, key) in seen:
-            raise ValueError(f"Trùng khóa đối chiếu: ({ident}, {key})")
+            raise ValueError(f"Duplicate evaluation key: ({ident}, {key})")
         seen.add((ident, key))
         if range_of(ident) not in args.ranges:
             continue
         raw_target = row["groundtruth_arxiv_id"]
         if raw_target is None or not key:
-            raise ValueError(f"Dòng đối chiếu thiếu trường: ({ident}, {key})")
+            raise ValueError(f"Evaluation row is missing a required field: ({ident}, {key})")
         target = arxiv_id(raw_target) if raw_target.strip() else None
         counts["total"] += 1
         entry = entries.get(ident, {}).get(key)
@@ -137,7 +137,7 @@ def _label_batch(selected, entries, candidates, min_score, min_margin, title_sco
             result = match(row, pool, min_score, min_margin, title_similarity=title_similarity)
             target = result["groundtruth_arxiv_id"]
             if result["label_status"] == "matched" and (target not in pool or target == ident):
-                raise RuntimeError(f"Nhãn dương không thuộc ứng viên của {ident}: {target}")
+                raise RuntimeError(f"Positive label is outside the candidate set for {ident}: {target}")
             labels.append(dict(arxiv_id=ident, citation_key=key, label_source="automatic", **result))
             counts[result["label_status"]] += 1
         papers.append(dict(arxiv_id=ident, range=range_of(ident), bibtex_entries=len(entries[ident]),
@@ -178,7 +178,7 @@ def label_papers(selected, entries, candidates, args, *, executor=None):
             except Exception as exc:
                 for _, remaining in pending:
                     remaining.cancel()
-                raise RuntimeError(f"Lỗi gán nhãn lô {batch[0]} đến {batch[-1]}: {exc}") from exc
+                raise RuntimeError(f"Labelling failed for the batch from {batch[0]} to {batch[-1]}: {exc}") from exc
             if next_batch := next(batches, None):
                 pending.append(submit(next_batch))
             labels.extend(batch_labels)
@@ -187,7 +187,7 @@ def label_papers(selected, entries, candidates, args, *, executor=None):
     expected = sum(len(entries[ident]) for ident in selected)
     keys = {(row["arxiv_id"], row["citation_key"]) for row in labels}
     if len(labels) != expected or len(keys) != expected:
-        raise RuntimeError("Số nhãn hoặc số khóa duy nhất không khớp BibTeX đã chọn")
+        raise RuntimeError("The label count or unique key count differs from the selected BibTeX entries.")
     return labels, papers
 
 
@@ -238,7 +238,7 @@ def write_outputs(directory, labels, papers, summary):
 def run(args):
     get_title_similarity(args.title_scorer)
     if args.out.exists():
-        raise ValueError(f"Thư mục đầu ra đã tồn tại: {args.out}")
+        raise ValueError(f"Output directory already exists: {args.out}")
     ranges = sorted(set(args.ranges))
     corpus = {ident for ident in paper_ids(args.papers) if range_of(ident) in ranges}
     manual = {arxiv_id(value) for value in (args.manual_ids or [])}
@@ -280,7 +280,7 @@ def run(args):
             eligible = {ident for ident in with_references if len(entries[ident]) >= MIN_BIBTEX_ENTRIES}
             ordered, target = selection_order(eligible, len(pool), label, args, preferred=preferred)
             if manual.intersection(ordered):
-                raise RuntimeError("Mẫu tự động trùng ID thủ công")
+                raise RuntimeError("The automatic sample overlaps the manually labelled papers.")
             labels, papers, attempted = label_matching_papers(
                 ordered, target, entries, candidates, args, executor=executor)
             all_labels.extend(labels)
@@ -306,15 +306,15 @@ def run(args):
             )
             summary["ranges"][f"R{label}"] = report
             if not report["corpus"]:
-                summary["warnings"].append(f"R{label}: thiếu publication trong bảng papers/danh sách corpus")
+                summary["warnings"].append(f"R{label}: no papers found in the papers table or corpus list")
             if label not in coverage:
-                summary["warnings"].append(f"R{label}: không xác minh được đầu ra M1 references")
+                summary["warnings"].append(f"R{label}: could not verify the Milestone 1 references export")
             if not args.full_corpus and report["manual_excluded"] < 5:
-                summary["warnings"].append(f"R{label}: mới có {report['manual_excluded']} ID thủ công trong corpus")
+                summary["warnings"].append(f"R{label}: only {report['manual_excluded']} manually labelled papers in the corpus")
             if report["selection_shortfall"]:
                 summary["warnings"].append(
-                    f"R{label}: {len(papers)}/{attempted} bài đã xét có trích dẫn khớp; "
-                    f"thiếu {report['selection_shortfall']} bài để đạt quota")
+                    f"R{label}: {len(papers)}/{attempted} papers checked had a matching citation. "
+                    f"The range is {report['selection_shortfall']} papers short of its quota.")
     finalized = sum(row["needs_review"] == 0 for row in all_papers)
     group_target = None
     if not args.full_corpus and len(ranges) == len(RANGES):
@@ -342,7 +342,7 @@ def run(args):
     write_outputs(args.out, all_labels, all_papers, summary)
     for warning in summary["warnings"]:
         print(warning, file=sys.stderr)
-    print(f"{mode}: {len(all_papers)} bài đã chọn, {len(all_labels)} mục BibTeX. {args.out}")
+    print(f"{mode}: selected {len(all_papers)} papers and {len(all_labels)} BibTeX entries. {args.out}")
     return 1 if mode == "official" and not quota_met else 0
 
 
@@ -353,10 +353,10 @@ def main():
     except ImportError as exc:
         if exc.name != "pyarrow":
             raise
-        print("Thiếu PyArrow. Cài bằng python -m pip install pyarrow.", file=sys.stderr)
+        print("PyArrow is required. Install it with python -m pip install pyarrow.", file=sys.stderr)
         return 2
     except (ValueError, OSError, KeyError, RuntimeError) as exc:
-        print(f"Lỗi: {exc}", file=sys.stderr)
+        print(f"Error: {exc}", file=sys.stderr)
         return 2
 
 

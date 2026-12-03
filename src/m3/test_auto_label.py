@@ -80,7 +80,7 @@ class MatchingTests(unittest.TestCase):
             self.assertEqual(sum(len(group) for group in entries.values()), 2)
         conflict = dict(first, title="Different")
         with patch("inputs.parquet_rows", return_value=[(row, "shard") for row in (first, conflict)]):
-            with self.assertRaisesRegex(ValueError, "Xung đột BibTeX"):
+            with self.assertRaisesRegex(ValueError, "Conflicting BibTeX entries"):
                 read_bibtex([], {PAPER})
 
 

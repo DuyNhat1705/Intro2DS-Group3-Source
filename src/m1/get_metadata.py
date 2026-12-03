@@ -17,9 +17,9 @@ ARXIV_ID_RANGES = [
 import arxiv
 import requests
 
-try:
-    from src.utils import DATA_DIR, get_paper_dir
-except ImportError:
+if __package__:
+    from .utils import DATA_DIR, get_paper_dir
+else:
     from utils import DATA_DIR, get_paper_dir
 
 # log hiển thị thời gian thực và mức độ thông báo
@@ -83,26 +83,26 @@ def _fetch_arxiv_results_with_retry(
             # Kiểm tra mã lỗi HTTP
             if status_code == 429:
                 logger.warning(
-                    f"{progress_prefix}[HTTP 429] Quá giới hạn request khi tải {id_list}. "
-                    f"Thử lại ({attempt}/{MAX_RETRIES}) sau {wait_time:.1f}s..."
+                    f"{progress_prefix}[HTTP 429] Rate limit reached while fetching {id_list}. "
+                    f"Retrying ({attempt}/{MAX_RETRIES}) in {wait_time:.1f}s..."
                 )
             elif status_code == 503:
                 logger.warning(
-                    f"{progress_prefix}[HTTP 503] Server arXiv đang bận khi tải {id_list}. "
-                    f"Thử lại ({attempt}/{MAX_RETRIES}) sau {wait_time:.1f}s..."
+                    f"{progress_prefix}[HTTP 503] arXiv was unavailable while fetching {id_list}. "
+                    f"Retrying ({attempt}/{MAX_RETRIES}) in {wait_time:.1f}s..."
                 )
             elif status_code in RETRYABLE_STATUS_CODES:
                 logger.warning(
-                    f"{progress_prefix}[HTTP {status_code}] Lỗi server khi tải {id_list}. "
-                    f"Thử lại ({attempt}/{MAX_RETRIES}) sau {wait_time:.1f}s..."
+                    f"{progress_prefix}[HTTP {status_code}] Server error while fetching {id_list}. "
+                    f"Retrying ({attempt}/{MAX_RETRIES}) in {wait_time:.1f}s..."
                 )
             else:
                 # Các lỗi 400, 404 thì báo lỗi và dừng luôn không retry
-                logger.error(f"{progress_prefix}[HTTP {status_code}] Lỗi khi tải {id_list}: {e}")
+                logger.error(f"{progress_prefix}[HTTP {status_code}] Failed to fetch {id_list}: {e}")
                 raise
 
             if attempt == MAX_RETRIES:
-                logger.error(f"{progress_prefix}Quá số lần thử lại cho {id_list} (HTTP {status_code}).")
+                logger.error(f"{progress_prefix}Retry limit reached for {id_list} (HTTP {status_code}).")
                 raise
             time.sleep(wait_time)
 
@@ -110,17 +110,17 @@ def _fetch_arxiv_results_with_retry(
             # lỗi mất kết nối mạng/timeout giữa chừng
             wait_time = MIN_DELAY_SECONDS * (BACKOFF_FACTOR ** attempt)
             logger.warning(
-                f"{progress_prefix}[Lỗi mạng] {e}. Thử lại ({attempt}/{MAX_RETRIES}) sau {wait_time:.1f}s..."
+                f"{progress_prefix}[Network error] {e}. Retrying ({attempt}/{MAX_RETRIES}) in {wait_time:.1f}s..."
             )
             if attempt == MAX_RETRIES:
-                logger.error(f"{progress_prefix}Thất bại sau {MAX_RETRIES} lần thử cho {id_list}.")
+                logger.error(f"{progress_prefix}Failed to fetch {id_list} after {MAX_RETRIES} attempts.")
                 raise
             time.sleep(wait_time)
 
         except Exception as e:
             wait_time = MIN_DELAY_SECONDS * (BACKOFF_FACTOR ** attempt)
             logger.warning(
-                f"{progress_prefix}[Lỗi] {e}. Thử lại ({attempt}/{MAX_RETRIES}) sau {wait_time:.1f}s..."
+                f"{progress_prefix}[Error] {e}. Retrying ({attempt}/{MAX_RETRIES}) in {wait_time:.1f}s..."
             )
             if attempt == MAX_RETRIES:
                 raise
@@ -138,12 +138,12 @@ def get_entry_discovery(
 
     progress_prefix = f"[{current_idx}/{total_count}] " if (current_idx and total_count) else ""
 
-    logger.info(f"{progress_prefix}Đang lấy metadata cho {base_id}...")
+    logger.info(f"{progress_prefix}Fetching metadata for {base_id}...")
 
 
     latest_results = _fetch_arxiv_results_with_retry([base_id], progress_prefix=progress_prefix)
     if not latest_results:
-        raise ValueError(f"{progress_prefix}Không tìm thấy bài báo: {base_id}")
+        raise ValueError(f"{progress_prefix}Paper not found: {base_id}")
 
     latest_paper = latest_results[0]
 
@@ -154,13 +154,13 @@ def get_entry_discovery(
     if num_versions > 1:
         # Nếu có nhiều version, gom toàn bộ ID từ v1 -> vN vào 1 lần gọi API để lấy ngày của từng bản
         version_ids = [f"{base_id}v{v}" for v in range(1, num_versions + 1)]
-        logger.info(f"{progress_prefix}Bài {base_id} có {num_versions} versions, đang lấy lịch sử ngày...")
+        logger.info(f"{progress_prefix}Fetching revision dates for {base_id} ({num_versions} versions)...")
         version_results = _fetch_arxiv_results_with_retry(version_ids, progress_prefix=progress_prefix)
 
     metadata = _build_metadata(base_id, latest_paper, version_results)
     logger.info(
-        f"{progress_prefix}Xong {base_id} (v{num_versions}, ngày nộp: {metadata['submission_date']}, "
-        f"sửa: {len(metadata['revised_dates'])} lần)."
+        f"{progress_prefix}Fetched {base_id} (v{num_versions}, submitted {metadata['submission_date']}, "
+        f"{len(metadata['revised_dates'])} revisions)."
     )
     return metadata
 
@@ -259,7 +259,7 @@ def get_entry_discovery_batch(arXiv_ids: List[str]) -> Dict[str, Optional[Dict[s
 
     out = {b: _build_metadata(b, latest[b], versions.get(b, [])) if b in latest else None for b in base_ids}
     logger.info(
-        f"Batch {base_ids[0]}..{base_ids[-1]}: {len(latest)}/{len(base_ids)} bài tìm thấy, "
+        f"Batch {base_ids[0]}..{base_ids[-1]}: found {len(latest)}/{len(base_ids)} papers, "
         f"{len(version_ids)} id version."
     )
     return out
@@ -294,7 +294,7 @@ def process_batch_metadata(
     if state_file is None:
         state_file = DATA_DIR / "metadata_crawl_state.json"
 
-    logger.info(f"Bắt đầu cào metadata cho {total} bài báo...")
+    logger.info(f"Fetching metadata for {total} papers...")
 
     for idx, raw_id in enumerate(arxiv_ids, start=1):
         base_id = _strip_version(raw_id)
@@ -313,10 +313,10 @@ def process_batch_metadata(
                     papers_table.append(existing_meta)
                     skipped_count += 1
                     success_count += 1
-                    logger.info(f"{progress_str} Bỏ qua {base_id} (đã có metadata.json).")
+                    logger.info(f"{progress_str} Skipping {base_id} (metadata.json already exists).")
                     continue
             except Exception as e:
-                logger.warning(f"{progress_str} File cũ của {base_id} lỗi ({e}), tải lại...")
+                logger.warning(f"{progress_str} Could not read existing metadata for {base_id} ({e}). Fetching it again...")
 
         
         try:
@@ -340,15 +340,15 @@ def process_batch_metadata(
 
         except Exception as e:
             fail_count += 1
-            logger.error(f"{progress_str} Thất bại bài {base_id}: {e}")
+            logger.error(f"{progress_str} Failed to fetch {base_id}: {e}")
 
     papers_table_path = DATA_DIR / "papers.json"
     with open(papers_table_path, "w", encoding="utf-8") as pf:
         json.dump(papers_table, pf, ensure_ascii=False, indent=4)
 
     logger.info(
-        f"Hoàn tất: {success_count}/{total} bài "
-        f"(Tải mới: {success_count - skipped_count}, Có sẵn: {skipped_count}, Lỗi: {fail_count})."
+        f"Finished: {success_count}/{total} papers "
+        f"(fetched: {success_count - skipped_count}, already present: {skipped_count}, failed: {fail_count})."
     )
     return papers_table
 
@@ -362,10 +362,10 @@ if __name__ == "__main__":
         end_id = int(id_range["end_id"])
 
         if not 1 <= month <= 12:
-            raise ValueError(f"Tháng không hợp lệ trong ARXIV_ID_RANGES: {month}")
+            raise ValueError(f"Invalid month in ARXIV_ID_RANGES: {month}")
         if start_id > end_id:
             raise ValueError(
-                f"start_id lớn hơn end_id trong khoảng: {id_range}"
+                f"start_id is greater than end_id for range {id_range}"
             )
 
         arxiv_prefix = f"{year % 100:02d}{month:02d}"
@@ -374,5 +374,5 @@ if __name__ == "__main__":
             for number in range(start_id, end_id + 1)
         )
 
-    logger.info("Tổng số arXiv ID trong các khoảng: %d", len(id_list))
+    logger.info("Total arXiv IDs across the ranges: %d", len(id_list))
     results = process_batch_metadata(id_list, skip_existing=True)

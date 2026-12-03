@@ -1,7 +1,11 @@
 """Unit test & benchmark for features_text.py"""
 
 import time
-from features_text import extract_text_features, normalize_title, clean_latex_markup
+
+if __package__:
+    from .features_text import clean_latex_markup, extract_text_features, normalize_title
+else:
+    from features_text import clean_latex_markup, extract_text_features, normalize_title
 
 def test_latex_cleaning():
     print("--- 1. Testing LaTeX Cleaning ---")

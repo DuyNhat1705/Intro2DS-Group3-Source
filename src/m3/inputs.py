@@ -44,14 +44,14 @@ def parquet_rows(paths, table, required, optional=()):
         else:
             found = [path] if path.is_file() else []
         if not found:
-            raise ValueError(f"Thiếu bảng {table}: {path}")
+            raise ValueError(f"Missing {table} table: {path}")
         files.update(p.resolve() for p in found)
     for path in sorted(files):
         with pq.ParquetFile(path) as parquet:
             columns = set(parquet.schema_arrow.names)
             missing = set(required) - columns
             if missing:
-                raise ValueError(f"{table} ({path}) thiếu cột: {', '.join(sorted(missing))}")
+                raise ValueError(f"{table} ({path}) is missing columns: {', '.join(sorted(missing))}")
             projection = list(required) + [name for name in optional if name in columns]
             for batch in parquet.iter_batches(columns=projection):
                 for row in batch.to_pylist():
@@ -63,7 +63,7 @@ def csv_rows(path, fields):
         reader = csv.DictReader(stream)
         missing = set(fields) - set(reader.fieldnames or ())
         if missing:
-            raise ValueError(f"{path} thiếu cột: {', '.join(sorted(missing))}")
+            raise ValueError(f"{path} is missing columns: {', '.join(sorted(missing))}")
         yield from reader
 
 
@@ -112,10 +112,10 @@ def read_bibtex(paths, scope):
             continue
         key = row["citation_key"]
         if not isinstance(key, str) or not key.strip():
-            raise ValueError(f"citation_key trống: {ident} ({path})")
+            raise ValueError(f"Empty citation_key for {ident} ({path})")
         item = {name: row.get(name) for name in BIB_FIELDS}
         item.update(arxiv_id=ident, citation_key=key)
         previous = entries[ident].setdefault(key, item)
         if previous != item:
-            raise ValueError(f"Xung đột BibTeX ({ident}, {key}) tại {path}")
+            raise ValueError(f"Conflicting BibTeX entries for ({ident}, {key}) in {path}")
     return entries

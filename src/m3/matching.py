@@ -15,7 +15,7 @@ def arxiv_id(value):
     text = re.sub(r"^(?:" + PREFIX + ")", "", text)
     text = re.split(r"[?#]", text)[0].removesuffix(".pdf").rstrip("/")
     if not re.fullmatch(ID, text):
-        raise ValueError(f"ID arXiv không hợp lệ: {value!r}")
+        raise ValueError(f"Invalid arXiv ID: {value!r}")
     text = re.sub(r"v\d+$", "", text)
     return text if "/" in text else text.replace("-", ".")
 
@@ -40,13 +40,13 @@ def get_title_similarity(scorer):
     if scorer == "sequence":
         return sequence_title_similarity
     if scorer != "rapidfuzz":
-        raise ValueError(f"Bộ so tiêu đề không hợp lệ: {scorer}")
+        raise ValueError(f"Unknown title scorer: {scorer}")
     try:
         from rapidfuzz.fuzz import ratio
     except ModuleNotFoundError as exc:
         if exc.name != "rapidfuzz":
             raise
-        raise ValueError("Thiếu RapidFuzz. Cài bằng python -m pip install rapidfuzz.") from exc
+        raise ValueError("RapidFuzz is required. Install it with python -m pip install rapidfuzz.") from exc
 
     def rapidfuzz_title_similarity(first, second):
         return ratio(first, second) / 100
