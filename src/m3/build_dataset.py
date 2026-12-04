@@ -271,11 +271,9 @@ def build_and_save_dataset(
     # 4. Save unified pairs.parquet + split.json + individual partition parquet files
     print("Saving parquet files...", flush=True)
     out_path = Path(out_dir)
-    pq_path, split_path = features_meta.save_pair_table(pairs_df, split_map, out_dir=out_path)
-
-    for part in ("train", "valid", "test"):
-        part_df = pairs_df[pairs_df["partition"] == part].reset_index(drop=True)
-        part_df.to_parquet(out_path / f"{part}.parquet", index=False)
+    pq_path, split_path = features_meta.save_pair_table(
+        pairs_df, split_map, out_dir=out_path, write_partitions=True,
+    )
 
     elapsed = time.perf_counter() - t0
     stats["elapsed_sec"] = elapsed

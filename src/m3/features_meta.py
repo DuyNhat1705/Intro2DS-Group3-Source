@@ -25,6 +25,7 @@ from typing import Any, Callable
 
 import pandas as pd
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 # ---------------------------------------------------------------------------
@@ -950,6 +951,8 @@ def save_pair_table(
     pairs_df: pd.DataFrame,
     split_dict: dict[str, str],
     out_dir: str | Path = "data/matching",
+    *,
+    write_partitions: bool = False,
 ) -> tuple[Path, Path]:
     """Save pair table to Parquet with explicit PyArrow schema and split mapping to JSON.
 
@@ -961,6 +964,8 @@ def save_pair_table(
         Mapping from arxiv_id to partition name.
     out_dir : str or Path, default 'data/matching'
         Target output directory.
+    write_partitions : bool, default False
+        Also write train, valid and test Parquet files with the same schema.
 
     Returns
     -------
@@ -972,9 +977,6 @@ def save_pair_table(
 
     parquet_file = out_path / "pairs.parquet"
     split_file = out_path / "split.json"
-
-    with open(split_file, "w", encoding="utf-8") as f:
-        json.dump(split_dict, f, indent=2, ensure_ascii=False)
 
     feature_cols = [
         c for c in pairs_df.columns
@@ -993,9 +995,8 @@ def save_pair_table(
     feat_fields = [pa.field(fc, pa.float32()) for fc in feature_cols]
     schema = pa.schema(base_fields + feat_fields)
 
-    if len(pairs_df) == 0:
-        empty_table = pa.Table.from_batches([], schema=schema)
-        pq.write_table(empty_table, parquet_file, compression="zstd")
+    if pairs_df.empty:
+        table = pa.Table.from_batches([], schema=schema)
     else:
         df = pairs_df.copy()
         df["qid"] = df["qid"].astype(str)
@@ -1009,7 +1010,21 @@ def save_pair_table(
             df[fc] = df[fc].astype("float32")
 
         table = pa.Table.from_pandas(df, schema=schema, preserve_index=False)
-        pq.write_table(table, parquet_file, compression="zstd")
+
+    partitions = ("train", "valid", "test")
+    if write_partitions:
+        invalid = set(pc.unique(table["partition"]).to_pylist()).difference(partitions)
+        if invalid:
+            raise ValueError(f"Unexpected partition values: {invalid!r}")
+
+    pq.write_table(table, parquet_file, compression="zstd")
+    if write_partitions:
+        for part in partitions:
+            subset = table.filter(pc.equal(table["partition"], part))
+            pq.write_table(subset, out_path / f"{part}.parquet", compression="zstd")
+
+    with split_file.open("w", encoding="utf-8") as f:
+        json.dump(split_dict, f, indent=2, ensure_ascii=False)
 
     return parquet_file, split_file
 
