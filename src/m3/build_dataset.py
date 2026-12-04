@@ -1,7 +1,7 @@
 """Unified Dataset Builder for Milestone 3 Reference Matching.
 
 Combines:
-- Labels from Manh Dat (src/m3/manual_truth.csv & src/m3/auto_truth.csv)
+- Manual and automatic citation ground truth
 - Text & NLP similarity features (src/m3/features_text.py - Nhu Y)
 - Metadata features, candidate pair matrix & train/valid/test split (src/m3/features_meta.py - Nhu Ngoc)
 
@@ -28,6 +28,8 @@ LABEL_COL_ARXIV_ID = features_meta.LABEL_COL_ARXIV_ID
 LABEL_COL_CITATION_KEY = features_meta.LABEL_COL_CITATION_KEY
 LABEL_COL_GROUNDTRUTH = features_meta.LABEL_COL_GROUNDTRUTH
 LABEL_COL_SOURCE = features_meta.LABEL_COL_SOURCE
+QUERY_KEY = [LABEL_COL_ARXIV_ID, LABEL_COL_CITATION_KEY]
+PAIR_COLUMNS = [*QUERY_KEY, "ref_arxiv_id", "label"]
 
 ALL_FEATURE_FNS = (
     features_text.compute_text_features,
@@ -37,25 +39,40 @@ ALL_FEATURE_FNS = (
 )
 
 
+def _read_matched_labels(path: str | Path) -> pd.DataFrame:
+    """Extract matches from either query-level labels or candidate-pair ground truth."""
+    frame = pd.read_csv(path, dtype=str)
+    if LABEL_COL_GROUNDTRUTH in frame.columns:
+        if "label_status" in frame.columns:
+            frame = frame.loc[frame["label_status"].str.strip().str.lower().eq("matched")].copy()
+        return frame
+
+    ref_column = "ref_arxiv_id" if "ref_arxiv_id" in frame.columns else "candidate_arxiv_id"
+    if not {ref_column, "label"}.issubset(frame.columns):
+        raise ValueError(f"{path} must contain groundtruth_arxiv_id or reference IDs with pair labels.")
+    positives = pd.to_numeric(frame["label"]).eq(1)
+    return frame.loc[positives].rename(columns={ref_column: LABEL_COL_GROUNDTRUTH})
+
+
 def load_and_merge_labels(
     manual_path: str | Path = "src/m3/manual_truth.csv",
     auto_path: str | Path = "src/m3/auto_truth.csv",
 ) -> pd.DataFrame:
-    """Load Manh Dat's manual and automatic label CSVs into unified schema.
+    """Load manual and automatic label CSVs into the unified schema.
 
-    - Keeps only valid matched entries (label_status == 'matched' and non-empty groundtruth_arxiv_id).
+    - Keeps matched query labels or positive candidate pairs with a reference ID.
     - Standardizes label_source to 'manual' / 'auto' (required by features_meta.split_publications).
     - Deduplicates (arxiv_id, citation_key), giving priority to manual labels.
     """
     frames: list[pd.DataFrame] = []
 
     if manual_path and Path(manual_path).is_file():
-        df_m = pd.read_csv(manual_path, dtype=str)
+        df_m = _read_matched_labels(manual_path)
         df_m[LABEL_COL_SOURCE] = "manual"
         frames.append(df_m)
 
     if auto_path and Path(auto_path).is_file():
-        df_a = pd.read_csv(auto_path, dtype=str)
+        df_a = _read_matched_labels(auto_path)
         if LABEL_COL_SOURCE in df_a.columns:
             df_a[LABEL_COL_SOURCE] = (
                 df_a[LABEL_COL_SOURCE]
@@ -72,10 +89,6 @@ def load_and_merge_labels(
         raise FileNotFoundError(f"No label files found at {manual_path} or {auto_path}")
 
     df = pd.concat(frames, ignore_index=True)
-
-    # Keep only valid matched rows per M3 specification
-    if "label_status" in df.columns:
-        df = df[df["label_status"].astype(str).str.strip().str.lower() == "matched"]
 
     df[LABEL_COL_GROUNDTRUTH] = df[LABEL_COL_GROUNDTRUTH].fillna("").astype(str).str.strip()
     df = df[df[LABEL_COL_GROUNDTRUTH] != ""]
@@ -101,6 +114,43 @@ def load_many_tables(paths: list[str], table_subdir: str | None = None) -> pd.Da
     return pd.concat(dfs, ignore_index=True) if len(dfs) > 1 else dfs[0]
 
 
+def load_feature_labels(manual_path: str | Path, auto_path: str | Path) -> pd.DataFrame:
+    """Keep candidate rows from new ground truth and support older query-level CSVs."""
+    sources = [(path, source) for path, source in ((manual_path, "manual"), (auto_path, "auto"))
+               if path and Path(path).is_file()]
+    if not sources or any(
+        not set(PAIR_COLUMNS).issubset(pd.read_csv(path, nrows=0).columns) for path, _ in sources
+    ):
+        return load_and_merge_labels(manual_path, auto_path)
+
+    frames = []
+    manual_queries = pd.MultiIndex.from_arrays([[], []])
+    for path, source in sources:
+        pairs = pd.read_csv(path, usecols=PAIR_COLUMNS, dtype=str, keep_default_na=False)
+        pair_key = [*QUERY_KEY, "ref_arxiv_id"]
+        for column in pair_key:
+            pairs[column] = pairs[column].str.strip()
+        if pairs[pair_key].eq("").any().any() or pairs.duplicated(pair_key).any():
+            raise ValueError(f"{path} contains empty or duplicate candidate keys.")
+        pairs["label"] = pd.to_numeric(pairs["label"])
+        if not pairs["label"].isin([0, 1]).all():
+            raise ValueError(f"{path} contains non-binary candidate labels.")
+
+        positive_counts = pairs.groupby(QUERY_KEY, sort=False)["label"].transform("sum")
+        if positive_counts.gt(1).any():
+            raise ValueError(f"{path} contains a query with multiple positive candidates.")
+        pairs = pairs.loc[positive_counts.eq(1)].copy()
+        queries = pd.MultiIndex.from_frame(pairs[QUERY_KEY])
+        if source == "manual":
+            manual_queries = queries.unique()
+        else:
+            pairs = pairs.loc[~queries.isin(manual_queries)].copy()
+        pairs[LABEL_COL_SOURCE] = source
+        frames.append(pairs)
+
+    return pd.concat(frames, ignore_index=True)
+
+
 def build_and_save_dataset(
     bibtex_df: pd.DataFrame,
     references_df: pd.DataFrame,
@@ -112,6 +162,13 @@ def build_and_save_dataset(
 ) -> tuple[pd.DataFrame, dict]:
     """Run full feature extraction (text + meta), split publications, and save parquet files."""
     t0 = time.perf_counter()
+
+    candidate_groups = None
+    if set(PAIR_COLUMNS).issubset(labels_df.columns):
+        candidate_groups = {aid: group for aid, group in labels_df.groupby(LABEL_COL_ARXIV_ID, sort=False)}
+        labels_df = labels_df.loc[
+            labels_df["label"].eq(1), [*QUERY_KEY, "ref_arxiv_id", LABEL_COL_SOURCE]
+        ].rename(columns={"ref_arxiv_id": LABEL_COL_GROUNDTRUTH})
 
     # 1. Extract distinct labeled publications and entry counts
     labeled_ids = set(labels_df[LABEL_COL_ARXIV_ID].astype(str).str.strip())
@@ -134,7 +191,7 @@ def build_and_save_dataset(
     # 2. Split publications into train / valid / test (k manual + k auto in valid & test)
     split_map = features_meta.split_publications(labeled_pubs_df, k=k, seed=seed)
 
-    # 3. Build candidate pair matrix & compute all text + meta features in batches for live progress
+    # 3. Compute features in batches, using stored pairs when available.
     all_pub_ids = sorted(labeled_ids)
     batch_size = 250
     chunk_dfs = []
@@ -162,6 +219,10 @@ def build_and_save_dataset(
         b_bib = pd.concat([bib_groups[i] for i in batch_ids if i in bib_groups], ignore_index=True) if any(i in bib_groups for i in batch_ids) else bibtex_df.iloc[0:0]
         b_ref = pd.concat([ref_groups_df[i] for i in batch_ids if i in ref_groups_df], ignore_index=True) if any(i in ref_groups_df for i in batch_ids) else references_df.iloc[0:0]
         b_lbl = pd.concat([lbl_groups[i] for i in batch_ids if i in lbl_groups], ignore_index=True)
+        b_pairs = (
+            pd.concat([candidate_groups[i] for i in batch_ids], ignore_index=True)
+            if candidate_groups is not None else None
+        )
 
         c_df, c_stats = features_meta.build_pair_table(
             bibtex_df=b_bib,
@@ -171,6 +232,7 @@ def build_and_save_dataset(
             feature_fns=ALL_FEATURE_FNS,
             max_neg_per_query=max_neg_per_query,
             seed=seed,
+            candidate_pairs=b_pairs,
         )
         if len(c_df) > 0:
             chunk_dfs.append(c_df)
@@ -369,8 +431,8 @@ def main() -> None:
     if args.labels:
         labels_df = features_meta.load_table(args.labels)
     else:
-        labels_df = load_and_merge_labels(args.manual_labels, args.auto_labels)
-    print(f"Loaded {len(labels_df):,} valid matched label entries.")
+        labels_df = load_feature_labels(args.manual_labels, args.auto_labels)
+    print(f"Loaded {len(labels_df):,} ground-truth rows.")
 
     if args.references:
         ref_df = load_many_tables(args.references)

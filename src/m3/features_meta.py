@@ -698,8 +698,9 @@ def build_pair_table(
     feature_fns: Sequence[Callable[[Mapping[str, Any], Mapping[str, Any]], dict[str, float]]] | None = None,
     max_neg_per_query: int | None = None,
     seed: int = 42,
+    candidate_pairs: pd.DataFrame | None = None,
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
-    """Construct full candidate pair matrix with computed metadata features.
+    """Compute features for stored candidate pairs or construct them from query-level ground truth.
 
     Parameters
     ----------
@@ -718,6 +719,9 @@ def build_pair_table(
         Downsample negatives per query for 'train' partition only. Default None preserves all.
     seed : int, default 42
         Deterministic random seed for negative sampling.
+    candidate_pairs : pd.DataFrame, optional
+        Prelabelled rows with arxiv_id, citation_key, ref_arxiv_id, and a binary label.
+        The provided rows and labels define the candidates for each query.
 
     Returns
     -------
@@ -738,22 +742,26 @@ def build_pair_table(
         if key not in bib_cache:
             bib_cache[key] = prepare_bib(row)
 
-    # 2. Pre-cache and prepare Reference entries: arxiv_id -> list of deduped prepared_ref
-    ref_groups: dict[str, list[dict[str, Any]]] = {}
+    # 2. Prepare references once per citing publication and canonical reference ID.
+    ref_groups: dict[str, dict[str, dict[str, Any]]] = {}
     for row in references_df.to_dict(orient="records"):
         aid = str(_pick(row, "arxiv_id"))
         raw_ref_aid = _pick(row, "ref_arxiv_id", "arxiv_id")
         ref_aid = normalize_arxiv_id(raw_ref_aid)
         if not ref_aid:
             continue
-        prepared = prepare_ref(row)
-        if aid not in ref_groups:
-            ref_groups[aid] = []
-        # Deduplicate candidate references by canonical ref_arxiv_id within publication
-        if not any(r["_arxiv_id"] == ref_aid for r in ref_groups[aid]):
-            ref_groups[aid].append(prepared)
+        prepared_refs = ref_groups.setdefault(aid, {})
+        if ref_aid not in prepared_refs:
+            prepared_refs[ref_aid] = prepare_ref(row)
 
-    # 3. Construct candidate pairs for each labeled entry
+    stored_candidates: dict[tuple[str, str], list[tuple[str, int]]] | None = None
+    if candidate_pairs is not None:
+        stored_candidates = {}
+        columns = ["arxiv_id", "citation_key", "ref_arxiv_id", "label"]
+        for aid, ckey, ref_aid, label in candidate_pairs[columns].itertuples(index=False, name=None):
+            stored_candidates.setdefault((aid, ckey), []).append((ref_aid, label))
+
+    # 3. Compute features for each labelled query's candidate pairs.
     rows_out: list[dict[str, Any]] = []
     skipped_bib_not_found = 0
     gt_not_in_refs = 0
@@ -767,23 +775,17 @@ def build_pair_table(
     for label_row in labels_df.to_dict(orient="records"):
         aid = str(label_row[LABEL_COL_ARXIV_ID])
         ckey = str(label_row[LABEL_COL_CITATION_KEY])
-        raw_gt = label_row[LABEL_COL_GROUNDTRUTH]
         source = str(label_row.get(LABEL_COL_SOURCE, "unknown"))
 
         bib_key = (aid, ckey)
         if bib_key not in bib_cache:
+            if stored_candidates is not None:
+                raise ValueError(f"Missing BibTeX metadata for candidate query {bib_key}.")
             skipped_bib_not_found += 1
             continue
 
         bib_prepared = bib_cache[bib_key]
-        cand_refs = ref_groups.get(aid, [])
-
-        # Groundtruth normalization
-        gt_norm = None
-        if raw_gt is not None and not (isinstance(raw_gt, float) and math.isnan(raw_gt)):
-            gt_str = str(raw_gt).strip()
-            if gt_str:
-                gt_norm = normalize_arxiv_id(gt_str)
+        cand_refs = ref_groups.get(aid, {})
 
         if callable(partition_of):
             part = str(partition_of(aid))
@@ -797,22 +799,27 @@ def build_pair_table(
 
         qid = f"{aid}::{ckey}"
 
-        # Check if groundtruth is present in candidate references
-        if gt_norm is not None:
-            has_gt = any(r["_arxiv_id"] == gt_norm for r in cand_refs)
-            if not has_gt:
-                gt_not_in_refs += 1
-
-        # Build candidate pairs
         query_candidates: list[tuple[dict[str, Any], int]] = []
-        pos_found = 0
-        for r in cand_refs:
-            is_pos = 1 if (gt_norm is not None and r["_arxiv_id"] == gt_norm) else 0
-            if is_pos:
-                pos_found += 1
-            query_candidates.append((r, is_pos))
+        if stored_candidates is None:
+            raw_gt = label_row[LABEL_COL_GROUNDTRUTH]
+            gt_norm = normalize_arxiv_id(raw_gt)
+            if gt_norm and gt_norm not in cand_refs:
+                gt_not_in_refs += 1
+            query_candidates = [(ref, int(ref_id == gt_norm)) for ref_id, ref in cand_refs.items()]
+        else:
+            if bib_key not in stored_candidates:
+                raise ValueError(f"Missing labelled candidate pairs for query {bib_key}.")
+            seen_refs = set()
+            for ref_id, label in stored_candidates[bib_key]:
+                canonical_id = ref_id if ref_id in cand_refs else normalize_arxiv_id(ref_id)
+                if canonical_id not in cand_refs:
+                    raise ValueError(f"Missing reference metadata for {ref_id!r} in query {bib_key}.")
+                if canonical_id in seen_refs:
+                    raise ValueError(f"Duplicate reference {ref_id!r} in query {bib_key}.")
+                seen_refs.add(canonical_id)
+                query_candidates.append((cand_refs[canonical_id], label))
 
-        if pos_found == 0:
+        if not any(label for _, label in query_candidates):
             all_neg_qids += 1
 
         # Negative downsampling for train partition only

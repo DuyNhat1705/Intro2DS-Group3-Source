@@ -116,8 +116,8 @@ jupyter notebook src
 
 Prepare the per-range exports from the earlier milestones. For each range from `R1` to `R5`, place its Milestone 2 BibTeX shards in `scopus/bibtex/<range>/` and its Milestone 1 reference export at `scopus/references/<range>/references.parquet`.
 
-1. Run [`labelling.ipynb`](src/labelling.ipynb). Set `manual_source` to your manually labeled CSV. The default is `src/m3/manual_truth.csv`. If the file is already in `dataset/`, set `manual_source = dataset_dir / "manual_truth.csv"`. The notebook exports `dataset/manual_truth.csv` and `dataset/auto_truth.csv` and reports the number of papers labeled by range. The labels identify each citation with `arxiv_id` and `citation_key` and record `groundtruth_arxiv_id` and `label_status`.
-2. Run [`feature.ipynb`](src/feature.ipynb). It uses both label CSVs and the Parquet exports to write `pairs.parquet`, `split.json`, `train.parquet`, `valid.parquet`, and `test.parquet` under `dataset/`. The split map records which partition each citing publication belongs to.
+1. Run [`labelling.ipynb`](src/labelling.ipynb). It loads the existing manual annotations from `src/m3/manual_r1.py` through `manual_r5.py` and samples automatic labels until each range has 500 distinct automatically labeled publications. It combines the labels in memory and exports `dataset/manual_truth.csv` and `dataset/auto_truth.csv`. Each row contains the citing `arxiv_id`, `citation_key`, candidate `ref_arxiv_id`, and a binary `label`.
+2. Run [`feature.ipynb`](src/feature.ipynb). It uses the labelled candidate pairs in both CSVs and looks up BibTeX and reference metadata to compute features. It writes `pairs.parquet`, `split.json`, `train.parquet`, `valid.parquet`, and `test.parquet` under `dataset/`. The split map records which partition each citing publication belongs to.
 3. Run [`ranking.ipynb`](src/ranking.ipynb) with the notebook's working directory set to `src/`. It loads the three split Parquet files, trains LambdaMART, and writes ranked predictions to `dataset/<range>/predictions.parquet`.
 4. Run [`classification.ipynb`](src/classification.ipynb) to evaluate logistic regression on the same splits. It writes its predictions to `dataset/classification/<range>/predictions.parquet`.
 
@@ -125,28 +125,28 @@ Prepare the per-range exports from the earlier milestones. For each range from `
 
 ### 1. Labelling
 
-The manual pool contains the team's judgments for five citing publications in each range. Automatic sampling excludes those publications. The manual annotations cover 20–38 entries per publication. For a five-member group, the manual pool meets the requirements of 25 publications, at least 20 entries per publication, and at least 500 entries overall.
+The pipeline loads the team's existing manual annotations. Each range meets the target of at least 100 manually labelled queries across five citing publications. The manual dataset contains 541 queries across 25 publications.
 
-For automatic labelling, the sampler uses seed 42 to select publications by range. A publication needs reference candidates and at least 10 BibTeX entries. For each entry, the matcher compares its normalized title with the titles of arXiv-keyed references from the same publication using RapidFuzz. When titles are available, it accepts the highest-scoring candidate if it scores at least 0.85 and leads any runner-up by at least 0.06.
+Automatic labelling excludes the manually labelled publications. Each eligible publication has at least two distinct BibTeX entries and two distinct arXiv reference candidates. For each BibTeX entry with a title, RapidFuzz compares its lowercased, trimmed title with candidate titles from the same citing publication. A match requires at least two candidates with titles and a lead of at least 10 points over the runner-up on a 0–100 scale. A publication counts toward the quota once at least one entry matches.
 
-| Range | Manually labeled publications | Automatically labeled publications | Manually labeled entries | Automatically labeled entries |
+The first pass samples 500 eligible publications per range without replacement using seed 42 and requires a score of at least 95. The second pass randomly processes eligible publications with no accepted match so far, using a threshold of 90 and the same 10-point margin. It stops when the range reaches 500 distinct labelled publications.
+
+| Range | Manual publications | Manual queries | Auto publications | Auto queries |
 | --- | ---: | ---: | ---: | ---: |
-| R1 | 5 | 500 | 143 | 19,457 |
-| R2 | 5 | 500 | 131 | 20,471 |
-| R3 | 5 | 500 | 156 | 19,873 |
-| R4 | 5 | 500 | 107 | 21,611 |
-| R5 | 5 | 500 | 107 | 22,913 |
-| **Total** | **25** | **2,500** | **644** | **104,325** |
+| R1 | 5 | 109 | 500 | 9,066 |
+| R2 | 5 | 116 | 500 | 8,810 |
+| R3 | 5 | 110 | 500 | 8,166 |
+| R4 | 5 | 102 | 500 | 8,834 |
+| R5 | 5 | 104 | 500 | 10,526 |
+| **Total** | **25** | **541** | **2,500** | **45,402** |
 
-The labeled entry counts include both `matched` and `no_match` judgments.
+The 2,500 automatically labelled publications cover **10.01%** of the 24,975 assigned IDs outside the manual pool, meeting the 10% minimum.
 
-The 2,500 automatically labeled publications cover **10.01%** of the 24,975 assigned IDs outside the manual pool, meeting the assignment's 10% minimum.
-
-Both `dataset/manual_truth.csv` and `dataset/auto_truth.csv` store one judgment per `(arxiv_id, citation_key)`. The `label_status` column records `matched` or `no_match`. For a match, `groundtruth_arxiv_id` stores the correct reference ID. Otherwise it is empty. Only `matched` entries with a known reference ID become queries in the model dataset.
+Each annotated entry forms one query, identified by `(arxiv_id, citation_key)`. The pipeline expands it into one row per reference candidate from the same citing publication. The correct `ref_arxiv_id` receives `label = 1` and the other candidates receive `label = 0`. The combined results contain **12,138 manual** and **1,505,534 automatic** candidate rows. The benchmark evaluates queries with a known matching reference.
 
 ### 2. Feature Engineering
 
-Each row describes one BibTeX entry paired with one arXiv-keyed reference from its citing publication. A pair receives `label = 1` when the candidate ID equals the ground-truth ID and `label = 0` otherwise. Both models use the same 35 features per candidate pair.
+Feature engineering computes 35 numeric features for each labelled candidate pair using metadata from the BibTeX entry and its reference candidate. Both models train on the same candidate rows and feature columns.
 
 | Feature group | Feature number | Why it helps |
 | --- | ---: | --- |
@@ -156,45 +156,46 @@ Each row describes one BibTeX entry paired with one arXiv-keyed reference from i
 | Year | 5 | Year differences, same-year and within-one-year indicators, and a missing-year flag capture date agreement while allowing for a gap between arXiv posting and publication. |
 | Identifiers | 4 | DOI comparisons and arXiv hints in metadata, DOIs, or URLs provide direct evidence when available. |
 
-The ablation experiments trained each model on selected features from the same groups.
+The ablation experiments retrained both models on the same training split with selected feature subsets.
 
-| Feature subset | LambdaMART test MRR@5 | Logistic regression test MRR@5 |
-| --- | ---: | ---: |
-| Title similarity | 0.9896 | 0.9925 |
-| Author overlap | 0.9670 | 0.9770 |
-| Venue and year | 0.4447 | 0.4377 |
+| Feature subset | Features | LambdaMART test MRR@5 | Logistic regression test MRR@5 |
+| --- | ---: | ---: | ---: |
+| All features | 35 | 1.0000 | 1.0000 |
+| Title similarity | 5 | 0.9962 | 1.0000 |
+| Author overlap | 4 | 0.9509 | 0.9461 |
+| Venue and year | 6 | 0.4903 | 0.4897 |
 
-Title similarity was the strongest tested subset for both models. Author overlap also ranked the correct references well. Venue and year had the weakest scores. The reference exports lack venue data, which limits that subset to signals such as the difference between a BibTeX publication year and an arXiv submission year.
+The reference exports lack venue data, so the venue and year subset relies mainly on signals such as the difference between the BibTeX publication year and the arXiv submission year.
 
 ### 3. Split Dataset
 
-Split by citing publication so its queries and candidates stay together. With seed 42, shuffle the manual and automatic pools separately, using papers with at least five matched entries for the evaluation pools when enough are available. Take five publications from each source for test and another five from each for validation. All remaining papers go to train. This yields the assignment's required allocation of one manual and one automatic publication per member in each held-out split.
+The split groups all queries and candidates by citing publication. With seed 42, it shuffles the manual and automatic pools separately, preferring publications with at least five matched entries for evaluation. Test and validation each receive five manual and five automatic publications, which meets the required allocation of one publication from each source per team member in each held-out split. The remaining publications go to training.
 
 | Split | Manual publications | Automatic publications | Queries | Candidate pairs |
 | --- | ---: | ---: | ---: | ---: |
-| Train | 15 | 2,490 | 47,807 | 2,096,167 |
-| Validation | 5 | 5 | 195 | 4,666 |
-| Test | 5 | 5 | 265 | 8,031 |
-| **Total** | **25** | **2,500** | **48,267** | **2,108,864** |
+| Train | 15 | 2,490 | 45,502 | 1,504,932 |
+| Validation | 5 | 5 | 233 | 7,627 |
+| Test | 5 | 5 | 208 | 5,113 |
+| **Total** | **25** | **2,500** | **45,943** | **1,517,672** |
 
-`split.json` maps each citing `arxiv_id` to `train`, `valid`, or `test`. `pairs.parquet` contains all candidate rows. The three split Parquet files use the same columns, including `qid`, `arxiv_id`, `citation_key`, `ref_arxiv_id`, `label`, `partition`, `label_source`, and the 35 numeric features. `qid` groups the candidates for one BibTeX entry. The benchmark checks found zero missing values, zero duplicate candidate keys, and no citing publications shared between splits.
+The benchmark checks found zero missing values, zero duplicate candidate keys, and no citing publications shared between splits.
 
 ### 4. Ranking
 
-LambdaMART groups candidate rows by `(arxiv_id, citation_key)` and fits boosted regression trees using within-query comparisons weighted by their effect on NDCG@5. Validation MRR@5 peaked at **1.0000** after the first tree. Early stopping finished at iteration 16 and retained that one-tree checkpoint. At prediction time, the model sorts candidates within each query by score and keeps the top five.
+LambdaMART fits boosted regression trees using within-query candidate comparisons weighted by their effect on NDCG@5. The main configuration uses a learning rate of 0.05 and a minimum of 20 samples per leaf. Validation MRR@5 reached **0.9936** after the first tree and stayed there through iteration 16. Early stopping retained the one-tree checkpoint. At prediction time, the model sorts candidates within each query by score and keeps the top five.
 
-Test MRR@5 was **0.992453**. The model placed **263 of 265** correct references first, with the other two below rank five. Hit@1 and Hit@5 were both 0.9925. Among single-feature baselines, title token-sort reached 0.993711, character 3-gram cosine tied LambdaMART at 0.992453, and author overlap scored 0.965723.
+The ranker placed the correct reference first for **208 of 208** test queries, giving **1.0000** for MRR@5, Hit@1, and Hit@5. The two single-feature title baselines, token-sort similarity and character 3-gram cosine similarity, also reached 1.0000 MRR@5. The author-overlap baseline scored 0.9371.
 
 ### 5. Classification
 
-Logistic regression treats each candidate pair as a binary classification example. A `StandardScaler` fitted on the training split transforms the 35 features. Six L2-regularized configurations were evaluated using validation MRR@5. All six reached 1.0000. The selected configuration used `C = 0.01` with no class weighting. The classifier's decision scores rank the candidates within each BibTeX query.
+Logistic regression treats each candidate pair as a binary classification example. A `StandardScaler` fitted on the training split transforms the 35 features. The model uses L2 regularization and the `newton-cg` solver. The selected fit used `C = 0.01` with no class weighting and scored **0.9957** validation MRR@5. The classifier ranks candidates within each query by decision score.
 
-Test MRR@5, Hit@1, and Hit@5 were all **0.9962**, with the correct reference first for **264 of 265** queries. The manual subset scored **0.9907** MRR@5 across 108 queries, and the automatically labeled subset scored **1.0000** across 157 queries.
+Test MRR@5, Hit@1, and Hit@5 were all **1.0000**. The classifier placed the correct reference first for all **112 manual** and **96 automatic** test queries.
 
 ### 6. Comparison
 
-On the common benchmark, the logistic regression classifier placed one more correct reference first than the LambdaMART ranker. The test MRR@5 gap was about **0.0038** across 265 queries from ten citing publications.
+Both full-feature models tied on the 208 test queries from ten citing publications. With five title features, logistic regression maintained its test score and LambdaMART dropped by about **0.0038 MRR@5**. LambdaMART led by **0.0048** with author overlap. Both models scored below **0.50** with venue and year. The title subset's performance is consistent with the automatic labels being derived from title similarity.
 
-With just five title features, both models stayed within **0.004 MRR@5** of their full 35-feature versions on test. Logistic regression led LambdaMART by **0.0029** with the title subset and by **0.0100** with author overlap. LambdaMART led by **0.0070** with venue and year, where both scores were below **0.45**. The relative advantage therefore depends on the features available to the model.
+The **12 LambdaMART configurations** combined four learning rates with three minimum leaf sizes. A minimum leaf size of 5 reached **0.9971** validation MRR@5 after two trees at learning rates of 0.01, 0.05, and 0.10. At 0.20 it peaked at **0.9939** after one tree. All configurations with minimum leaf sizes of 20 or 100 peaked at **0.9936** after one tree. The reported test score uses the main configuration.
 
-All **12 LambdaMART configurations**, combining four learning rates and three minimum leaf sizes, reached validation MRR@5 of **1.0000** with the first tree and stopped after 16 iterations. All **six logistic regression configurations**, combining three values of `C` with two class weighting options, converged to the same validation MRR@5. Balanced class weighting increased the solver iteration count from 12 to 16–17 across the tested `C` values. The selected unweighted fit with `C = 0.01` was also the fastest recorded logistic regression fit at about **20.0 seconds**.
+The **six logistic regression configurations** combined three values of `C` with two class weighting options and all reached **0.9957** validation MRR@5. Class balancing increased the solver iterations from 12 to 16–17. The selected unweighted fit with `C = 0.01` was the fastest at **14.6 seconds**.
